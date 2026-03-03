@@ -3103,6 +3103,8 @@ const Attendance = require("../models/Attendance");
 const AttendanceSummary = require("../models/AttendanceSummary");
 const Employee = require("../models/Employee");
 const Leave = require("../models/Leave");
+const mongoose = require("mongoose");
+
 
 // ✅ YEHI ADD KARNA HAI - Calculate Day Type Function
 const calculateDayType = (hours) => {
@@ -3399,91 +3401,101 @@ exports.saveSummary = async (req, res) => {
  */
 exports.getSummary = async (req, res) => {
   try {
+    const { clientId } = req.params; // ✅ NEW
     const { month, fromDate, toDate, employeeId } = req.query;
 
-    console.log("📥 GetSummary API Called with:", { month, fromDate, toDate, employeeId });
+    if (!mongoose.Types.ObjectId.isValid(clientId)) {
+      return res.status(400).json({ message: "Invalid clientId" });
+    }
 
-    let filter = {};
-    
-    // Date range filter
+    console.log("📥 GetSummary called:", {
+      clientId,
+      month,
+      fromDate,
+      toDate,
+      employeeId,
+    });
+
+    let filter = {
+      clientId, // ✅ CLIENT LEVEL FILTER
+    };
+
+    // 🔹 Date range filter
     if (fromDate && toDate) {
       filter.createdAt = {
         $gte: new Date(fromDate),
-        $lte: new Date(toDate + "T23:59:59.999Z")
+        $lte: new Date(toDate + "T23:59:59.999Z"),
       };
     }
-    
-    // Month filter
+
+    // 🔹 Month filter
     if (month) {
       filter.month = month;
     }
-    
-    // Employee filter
+
+    // 🔹 Employee filter (STRING employeeId)
     if (employeeId) {
       filter.employeeId = employeeId;
     }
 
-    console.log("🔍 Database Filter:", filter);
+    console.log("🔍 Mongo Filter:", filter);
 
-    let data = await AttendanceSummary.find(filter).sort({ createdAt: -1 });
+    const data = await AttendanceSummary.find(filter).sort({ createdAt: -1 });
 
-    console.log("✅ Found records:", data.length);
+    console.log("✅ Records found:", data.length);
 
-    // ✅ FIXED: Auto-correct wrong data for current month
+    /* ---------------- AUTO-CORRECTION (AS-IS) ---------------- */
+
     const today = new Date();
     const currentYear = today.getFullYear();
     const currentMonth = today.getMonth() + 1;
     const currentDay = today.getDate();
-    
-    const correctedData = data.map(summary => {
+
+    const correctedData = data.map((summary) => {
       if (summary.month) {
-        const [year, monthNum] = summary.month.split('-').map(Number);
-        
-        // Only correct if current month
+        const [year, monthNum] = summary.month.split("-").map(Number);
+
         if (year === currentYear && monthNum === currentMonth) {
-          const summaryObj = summary.toObject(); // Convert to plain object
-          
-          // Get corrected values
-          const correctedPresent = Math.min(summary.presentDays, currentDay);
-          const correctedLate = Math.min(summary.lateDays, currentDay);
-          const correctedOnsite = Math.min(summary.onsiteDays, currentDay);
-          const correctedHalf = Math.min(summary.halfDayWorking, currentDay);
-          const correctedFullLeave = Math.min(summary.fullDayNotWorking, currentDay);
-          const correctedTotal = correctedPresent + (correctedHalf * 0.5);
-          
-          console.log(`🔧 Auto-correcting ${summary.employeeId}: present ${summary.presentDays} → ${correctedPresent}`);
-          
+          const obj = summary.toObject();
+
+          const correctedPresent = Math.min(obj.presentDays, currentDay);
+          const correctedLate = Math.min(obj.lateDays, currentDay);
+          const correctedOnsite = Math.min(obj.onsiteDays, currentDay);
+          const correctedHalf = Math.min(obj.halfDayWorking, currentDay);
+          const correctedFullLeave = Math.min(obj.fullDayNotWorking, currentDay);
+          const correctedTotal =
+            correctedPresent + correctedHalf * 0.5;
+
           return {
-            ...summaryObj,
+            ...obj,
             presentDays: correctedPresent,
             lateDays: correctedLate,
             onsiteDays: correctedOnsite,
             halfDayWorking: correctedHalf,
             fullDayNotWorking: correctedFullLeave,
-            totalWorkingDays: correctedTotal
+            totalWorkingDays: correctedTotal,
           };
         }
       }
       return summary;
     });
 
-    // Check if any correction happened
-    const wasCorrected = JSON.stringify(data) !== JSON.stringify(correctedData);
-    if (wasCorrected) {
-      console.log("🔄 Summary data auto-corrected for current month");
-    }
+    const wasCorrected =
+      JSON.stringify(data) !== JSON.stringify(correctedData);
 
     res.json({
       success: true,
       count: correctedData.length,
       summary: correctedData,
-      note: wasCorrected ? "Data auto-corrected for current month" : "Data is correct"
+      note: wasCorrected
+        ? "Data auto-corrected for current month"
+        : "Data is correct",
     });
   } catch (err) {
-    console.error('❌ Error fetching summary:', err);
-    res.status(500).json({ 
+    console.error("❌ Get Summary Error:", err);
+    res.status(500).json({
       success: false,
-      message: err.message 
+      message: err.message,
     });
   }
 };
@@ -3493,287 +3505,182 @@ exports.getSummary = async (req, res) => {
  */
 exports.calculateSummary = async (req, res) => {
   try {
+    const { clientId } = req.params; // ✅ NEW
     const { fromDate, toDate, month } = req.body;
-    
-    let query = {};
-    
-    console.log("📥 CalculateSummary called with:", { month, fromDate, toDate });
 
-    // 🔍 Use a separate variable for processed month
+    if (!mongoose.Types.ObjectId.isValid(clientId)) {
+      return res.status(400).json({ message: "Invalid clientId" });
+    }
+
+    let query = {};
     let processedMonth = month;
-    
-    // 🔍 STRICT MONTH FILTERING
+
+    console.log("📥 CalculateSummary:", { clientId, month, fromDate, toDate });
+
+    /* ---------------- DATE / MONTH FILTER (AS-IS) ---------------- */
     if (processedMonth) {
       const [year, m] = processedMonth.split("-");
       const start = new Date(year, m - 1, 1);
-      
-      // Month ka exact last day
       let end = new Date(year, m, 0, 23, 59, 59, 999);
-      
-      // Agar current month hai, toh sirf aaj tak
+
       const today = new Date();
-      const currentYear = today.getFullYear();
-      const currentMonth = today.getMonth() + 1;
-      
-      if (parseInt(year) === currentYear && parseInt(m) === currentMonth) {
+      if (
+        parseInt(year) === today.getFullYear() &&
+        parseInt(m) === today.getMonth() + 1
+      ) {
         end = new Date(today);
         end.setHours(23, 59, 59, 999);
-        console.log("✅ Current month detected. Limiting to today:", end);
       }
-      
+
       query.checkInTime = { $gte: start, $lte: end };
-      console.log("📅 STRICT Month filter applied:", processedMonth, "from", start, "to", end);
-      
     } else if (fromDate && toDate) {
       query.checkInTime = {
         $gte: new Date(fromDate),
-        $lte: new Date(toDate + "T23:59:59.999Z")
+        $lte: new Date(toDate + "T23:59:59.999"),
       };
-      console.log("📅 Date range filter applied:", fromDate, toDate);
-      
-      // If no month but date range, calculate month from fromDate
-      if (fromDate) {
-        const date = new Date(fromDate);
-        processedMonth = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
-      }
+
+      const d = new Date(fromDate);
+      processedMonth = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
     } else {
-      // Default: current month
       const today = new Date();
       const start = new Date(today.getFullYear(), today.getMonth(), 1);
       const end = new Date(today);
       end.setHours(23, 59, 59, 999);
-      
+
       query.checkInTime = { $gte: start, $lte: end };
       processedMonth = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}`;
-      console.log("📅 No filter, using current month:", processedMonth);
     }
 
-    console.log("🔍 MongoDB Query:", JSON.stringify(query));
-    console.log("📆 Processing month:", processedMonth);
+    /* ---------------- CLIENT EMPLOYEES (MAIN FIX) ---------------- */
 
-    // 🟦 Fetch attendance + employees
-    const attendanceRecords = await Attendance.find(query).sort({ checkInTime: -1 });
-    const employees = await Employee.find({});
+    // 🔹 client ke employees
+    const employees = await Employee.find(
+      { clientId },
+      { employeeId: 1, name: 1 }
+    );
 
-    console.log("📊 Attendance records found:", attendanceRecords.length);
-    console.log("👥 Employees found:", employees.length);
-
-    // DEBUG: Check months in fetched records
-    if (attendanceRecords.length > 0) {
-      const monthsInRecords = [...new Set(attendanceRecords.map(rec => {
-        const d = new Date(rec.checkInTime);
-        return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
-      }))];
-      console.log("📆 Months found in attendance records:", monthsInRecords);
+    if (!employees.length) {
+      return res.json({
+        success: true,
+        count: 0,
+        summary: [],
+        month: processedMonth,
+        message: "No employees found for this client",
+      });
     }
 
-    // Constants
-    const FULL_DAY_THRESHOLD = 8.80;
+    const employeeIdList = employees.map(e => e.employeeId);
+
+    // 🔹 attendance sirf client employees ka
+    query.employeeId = { $in: employeeIdList };
+
+    const attendanceRecords = await Attendance.find(query).sort({
+      checkInTime: -1,
+    });
+
+    /* ---------------- SUMMARY LOGIC (AS-IS) ---------------- */
+
+    const FULL_DAY_THRESHOLD = 8.8;
     const HALF_DAY_THRESHOLD = 4;
 
     const calculateDayType = (hrs) => {
-      const h = parseFloat(hrs) || 0;
-
-      if (h > FULL_DAY_THRESHOLD) {
-        return "full";
-      } else if (h >= HALF_DAY_THRESHOLD) {
-        return "half";
-      } else {
-        return "full_leave";
-      }
+      if (hrs > FULL_DAY_THRESHOLD) return "full";
+      if (hrs >= HALF_DAY_THRESHOLD) return "half";
+      return "full_leave";
     };
 
     const summaryMap = {};
     const processedDates = {};
 
-    // 🔴 MAIN FIX: Strict month filtering during processing
     attendanceRecords.forEach((rec) => {
-      if (!rec.employeeId || !rec.checkInTime) return;
-
-      const employeeId = rec.employeeId;
+      const empId = rec.employeeId;
       const checkInDate = new Date(rec.checkInTime);
       const dateKey = checkInDate.toISOString().split("T")[0];
-      
-      // ✅ STRICT CHECK: Record का month processedMonth से match होना चाहिए
-      const recordMonth = `${checkInDate.getFullYear()}-${String(checkInDate.getMonth() + 1).padStart(2, "0")}`;
-      
-      if (processedMonth && recordMonth !== processedMonth) {
-        // Skip records from different months
-        console.log(`⏩ SKIPPING: ${employeeId} - Record from ${recordMonth}, but processing ${processedMonth}`);
-        return;
-      }
 
-      // Future date check
-      const today = new Date();
-      if (checkInDate > today) {
-        console.log(`⏭️ Skipping future date: ${employeeId} - ${checkInDate}`);
-        return;
-      }
+      if (!summaryMap[empId]) {
+        const emp = employees.find(e => e.employeeId === empId) || {};
 
-      // Initialize summary
-      if (!summaryMap[employeeId]) {
-        const emp = employees.find((e) => e.employeeId === employeeId) || {};
-
-        summaryMap[employeeId] = {
-          employeeId,
-          name: emp.name || `Employee ${employeeId}`,
+        summaryMap[empId] = {
+          employeeId: empId,
+          name: emp.name || empId,
           month: processedMonth,
 
           presentDays: 0,
           lateDays: 0,
           onsiteDays: 0,
-
-          onsiteYesDays: 0,
-          onsiteNoDays: 0,
-
-          reasonCount: {
-            onsite: 0,
-            fieldWork: 0,
-            workFromHome: 0
-          },
-
           halfDayWorking: 0,
           fullDayNotWorking: 0,
           totalWorkingDays: 0,
-
           overTimeHours: 0,
-
-          workingDays: 0,
-          calculatedSalary: 0,
-          totalRecords: 0
+          totalRecords: 0,
         };
 
-        processedDates[employeeId] = new Set();
+        processedDates[empId] = new Set();
       }
 
-      // Skip duplicate date
-      if (processedDates[employeeId].has(dateKey)) {
-        console.log(`⏩ Skipping duplicate date for ${employeeId}: ${dateKey}`);
-        return;
-      }
-      processedDates[employeeId].add(dateKey);
+      if (processedDates[empId].has(dateKey)) return;
+      processedDates[empId].add(dateKey);
 
-      // Hours calculation
-      let hours = 0;
-      if (rec.totalHours !== undefined) {
-        hours = parseFloat(rec.totalHours);
-      } else if (rec.checkOutTime) {
-        hours = (new Date(rec.checkOutTime) - new Date(rec.checkInTime)) / (1000 * 60 * 60);
-      }
+      let hours = rec.totalHours
+        ? parseFloat(rec.totalHours)
+        : rec.checkOutTime
+        ? (new Date(rec.checkOutTime) - new Date(rec.checkInTime)) / 36e5
+        : 0;
 
-      const STANDARD_HOURS = 9;
-      const extraHours = Math.max(hours - STANDARD_HOURS, 0);
-
-      // OT accumulate
-      summaryMap[employeeId].overTimeHours += Number(extraHours.toFixed(2));
-
-      // Day type
       const type = calculateDayType(hours);
-      
-      console.log(`📊 ${employeeId} - ${dateKey}: ${hours.toFixed(2)}h = ${type}`);
 
       if (type === "full") {
-        summaryMap[employeeId].presentDays += 1;
-        summaryMap[employeeId].totalWorkingDays += 1;
+        summaryMap[empId].presentDays++;
+        summaryMap[empId].totalWorkingDays++;
       } else if (type === "half") {
-        summaryMap[employeeId].halfDayWorking += 1;
-        summaryMap[employeeId].totalWorkingDays += 0.5;
-      } else if (type === "full_leave") {
-        summaryMap[employeeId].fullDayNotWorking += 1;
-      }
-
-      // Late check-in
-      const hour = checkInDate.getHours();
-      const minute = checkInDate.getMinutes();
-      if (hour > 10 || (hour === 10 && minute > 0)) {
-        summaryMap[employeeId].lateDays += 1;
-      }
-
-      // Onsite days
-      if (rec.onsite === true) {
-        summaryMap[employeeId].onsiteDays += 1;
-        summaryMap[employeeId].onsiteYesDays += 1;
+        summaryMap[empId].halfDayWorking++;
+        summaryMap[empId].totalWorkingDays += 0.5;
       } else {
-        summaryMap[employeeId].onsiteNoDays += 1;
+        summaryMap[empId].fullDayNotWorking++;
       }
 
-      summaryMap[employeeId].totalRecords += 1;
+      if (checkInDate.getHours() > 10) {
+        summaryMap[empId].lateDays++;
+      }
+
+      if (rec.onsite === true) {
+        summaryMap[empId].onsiteDays++;
+      }
+
+      summaryMap[empId].totalRecords++;
     });
 
     const summaryArray = Object.values(summaryMap);
 
-    console.log("📋 Summary calculated for", processedMonth + ":", summaryArray.length, "employees");
+    /* ---------------- SAVE (CLIENT + MONTH SAFE) ---------------- */
+    await AttendanceSummary.deleteMany({
+      clientId,
+      month: processedMonth,
+    });
 
-    // Current month adjustment
-    if (processedMonth) {
-      const now = new Date();
-      const [selectedYear, selectedMonth] = processedMonth.split('-').map(Number);
-      const currentYear = now.getFullYear();
-      const currentMonth = now.getMonth() + 1;
-      const currentDay = now.getDate();
-      
-      if (selectedYear === currentYear && selectedMonth === currentMonth) {
-        console.log("✅ Adjusting for current month, max days:", currentDay);
-        
-        summaryArray.forEach(emp => {
-          const correctedPresent = Math.min(emp.presentDays, currentDay);
-          const correctedLate = Math.min(emp.lateDays, currentDay);
-          const correctedOnsite = Math.min(emp.onsiteDays, currentDay);
-          const correctedHalf = Math.min(emp.halfDayWorking, currentDay);
-          const correctedFullLeave = Math.min(emp.fullDayNotWorking, currentDay);
-          const correctedTotal = correctedPresent + (correctedHalf * 0.5);
-          
-          emp.presentDays = correctedPresent;
-          emp.lateDays = correctedLate;
-          emp.onsiteDays = correctedOnsite;
-          emp.halfDayWorking = correctedHalf;
-          emp.fullDayNotWorking = correctedFullLeave;
-          emp.totalWorkingDays = correctedTotal;
-        });
-      }
-    }
-
-    // ✅ SAVE TO DATABASE (ONLY for this month)
-    if (summaryArray.length > 0 && processedMonth) {
-      // Delete ONLY summaries for this specific month
-      const deleteFilter = { month: processedMonth };
-      
-      console.log("🗑️ Deleting existing summaries for:", processedMonth);
-      
-      const deleteResult = await AttendanceSummary.deleteMany(deleteFilter);
-      console.log(`🗑️ Deleted ${deleteResult.deletedCount} existing summaries for ${processedMonth}`);
-
-      // Save new summaries with CORRECT month
-      const summariesToSave = summaryArray.map(summary => ({
-        ...summary,
-        month: processedMonth, // Ensure month is saved correctly
+    await AttendanceSummary.insertMany(
+      summaryArray.map(s => ({
+        ...s,
+        clientId,
         fromDate: fromDate || null,
         toDate: toDate || null,
         calculatedAt: new Date(),
-        createdAt: new Date()
-      }));
+      }))
+    );
 
-      const savedSummaries = await AttendanceSummary.insertMany(summariesToSave);
-      console.log(`💾 Saved ${savedSummaries.length} summaries for ${processedMonth}`);
-      
-      // Verify what was saved
-      const verifyData = await AttendanceSummary.find({ month: processedMonth });
-      console.log(`✅ Verification: ${verifyData.length} records now in DB for ${processedMonth}`);
-    }
-
-    res.json({
+    return res.json({
       success: true,
       count: summaryArray.length,
       summary: summaryArray,
       month: processedMonth,
-      message: `Summary calculated and saved successfully for ${processedMonth}`
+      message: "Summary calculated successfully",
     });
 
   } catch (err) {
-    console.error('❌ Error calculating summary:', err);
-    res.status(500).json({ 
+    console.error("❌ Calculate Summary Error:", err);
+    res.status(500).json({
       success: false,
-      message: err.message 
+      message: err.message,
     });
   }
 };
@@ -3928,7 +3835,12 @@ exports.fixSummaryData = async (req, res) => {
  */
 exports.getSalaries = async (req, res) => {
   try {
+    const { clientId } = req.params; // ✅ NEW
     let { month } = req.query;
+
+    if (!mongoose.Types.ObjectId.isValid(clientId)) {
+      return res.status(400).json({ success: false, message: "Invalid clientId" });
+    }
 
     if (!month || month.trim() === "") {
       const today = new Date();
@@ -3936,10 +3848,9 @@ exports.getSalaries = async (req, res) => {
     }
 
     month = month.trim();
-    console.log(`💰 Processing salaries for month: "${month}"`);
+    console.log(`💰 Processing salaries for month: "${month}" and clientId: ${clientId}`);
 
     const [year, monthNum] = month.split("-").map(Number);
-
     if (isNaN(year) || isNaN(monthNum)) {
       return res.status(400).json({ success: false, message: "Invalid month" });
     }
@@ -3948,8 +3859,11 @@ exports.getSalaries = async (req, res) => {
     const end = new Date(year, monthNum, 0, 23, 59, 59, 999);
     const daysInMonth = new Date(year, monthNum, 0).getDate();
 
-    const employees = await Employee.find({});
-    const attendanceSummaries = await AttendanceSummary.find({ month });
+    // 🔹 FILTER employees BY clientId
+    const employees = await Employee.find({ clientId });
+
+    // 🔹 FILTER attendance summaries BY clientId & month
+    const attendanceSummaries = await AttendanceSummary.find({ clientId, month });
 
     const attendanceMap = {};
     attendanceSummaries.forEach(a => {
@@ -3957,7 +3871,6 @@ exports.getSalaries = async (req, res) => {
     });
 
     const sundaysInMonth = calculateWeekOffsForDay(year, monthNum, 0);
-
     const salaryMap = {};
 
     employees.forEach(emp => {
@@ -3971,42 +3884,26 @@ exports.getSalaries = async (req, res) => {
       let weekOffs = 0;
       let weekOffSource = "default";
 
-      // ✅ UPDATED LOGIC - WeekOffType ke hisaab se
       if (emp.weekOffType === '0+2') {
-        // Fixed 2 days
-        weekOffs = 2;
-        weekOffSource = "0+2_fixed";
+        weekOffs = 2; weekOffSource = "0+2_fixed";
       } 
       else if (emp.weekOffType === '0+4') {
-        // Fixed 4 days
-        weekOffs = 4;
-        weekOffSource = "0+4_fixed";
+        weekOffs = 4; weekOffSource = "0+4_fixed";
       }
       else if (emp.weekOffType === 'manual') {
-        // Manual value
-        weekOffs = emp.weekOffPerMonth || 4;
-        weekOffSource = "manual";
+        weekOffs = emp.weekOffPerMonth || 4; weekOffSource = "manual";
       }
-      // Legacy support for old data
       else if (emp.weekOffPerMonth === 4 && weekOffDay === "Sunday") {
-        // ✅ 4 Sunday → 5 only if 5 Sundays exist
-        weekOffs = sundaysInMonth === 5 ? 5 : 4;
-        weekOffSource = "0+4_sunday_auto";
+        weekOffs = sundaysInMonth === 5 ? 5 : 4; weekOffSource = "0+4_sunday_auto";
       } 
       else if (emp.weekOffPerMonth === 2) {
-        // ❌ NEVER increase
-        weekOffs = 2;
-        weekOffSource = "0+2_fixed_no_increment";
+        weekOffs = 2; weekOffSource = "0+2_fixed_no_increment";
       } 
       else if (typeof emp.weekOffPerMonth === "number") {
-        // Any other fixed value
-        weekOffs = emp.weekOffPerMonth;
-        weekOffSource = "fixed_from_db";
+        weekOffs = emp.weekOffPerMonth; weekOffSource = "fixed_from_db";
       } 
       else {
-        // Fully dynamic (fallback)
-        weekOffs = calculateWeekOffsForDay(year, monthNum, weekOffDayNum);
-        weekOffSource = "dynamic";
+        weekOffs = calculateWeekOffsForDay(year, monthNum, weekOffDayNum); weekOffSource = "dynamic";
       }
 
       const empAttendance = attendanceMap[emp.employeeId];

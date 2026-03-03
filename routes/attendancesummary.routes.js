@@ -53,8 +53,8 @@ const {
 
 // 📊 Attendance Summary Routes
 router.post("/save", saveSummary);
-router.get("/get", getSummary);
-router.post("/calculate", calculateSummary);
+router.get("/get/:clientId", getSummary);
+router.post("/calculate/:clientId", calculateSummary);
 
 // 👥 Employee Details Routes
 router.get("/employee-details", getEmployeeDetails);
@@ -63,7 +63,7 @@ router.get("/employee-details", getEmployeeDetails);
 router.get("/allattendance", getAllAttendance);
 router.put("/update", updateAttendance);
 
-router.get("/getsalaries", getSalaries);
+router.get("/getsalaries/:clientId", getSalaries);
 router.post("/fix-summary-data", fixSummaryData);
 
 // // Optional: Separate employee-only API

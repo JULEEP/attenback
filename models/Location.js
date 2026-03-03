@@ -49,6 +49,10 @@ const locationSchema = new mongoose.Schema(
      fullAddress: {
       type: String,
     },
+     clientId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Client",
+    },
     assignedEmployees: [
       {
         type: mongoose.Schema.Types.ObjectId,

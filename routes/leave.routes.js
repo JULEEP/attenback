@@ -12,7 +12,7 @@ const {
 router.post("/add-leave", addLeave);
 
 // ✅ Get All Leaves
-router.get("/leaves", getLeaves);
+router.get("/leaves/:clientId", getLeaves);
 router.get("/employeeleaves/:employeeId", getLeavesByEmployee);
 router.get("/pendingleaves", getPendingLeaves);
 

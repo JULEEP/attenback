@@ -1191,6 +1191,8 @@ const Attendance = require("../models/Attendance");
 const Employee = require("../models/Employee");
 const Shift = require("../models/Shift"); // Assuming Shift model exists
 const Location = require("../models/Location");
+const mongoose = require("mongoose");
+
 
 // Constants
 const ONSITE_RADIUS_M = 50; // 50 meters
@@ -1407,16 +1409,56 @@ exports.getEmployeeAttendance = async (req, res) => {
 // ---------------- All Attendance ----------------
 exports.getAllAttendance = async (req, res) => {
   try {
+    const { clientId } = req.params;
     const { employeeId, fromDate, toDate } = req.query;
+
+    // 🔴 Validate clientId
+    if (!mongoose.Types.ObjectId.isValid(clientId)) {
+      return res.status(400).json({
+        message: "Invalid clientId",
+      });
+    }
 
     let filter = {};
 
-    // 🔹 Employee Filter
-    if (employeeId) {
-      filter.employeeId = employeeId;
+    /**
+     * 🔹 STEP 1: Fetch client employees
+     */
+    const clientEmployees = await Employee.find(
+      { clientId },
+      { employeeId: 1 } // ✅ STRING employeeId
+    );
+
+    if (!clientEmployees.length) {
+      return res.status(200).json({
+        message: "No employees found for this client",
+        totalRecords: 0,
+        records: [],
+      });
     }
 
-    // 🔹 Date Filter
+    const employeeIds = clientEmployees.map(emp => emp.employeeId);
+
+    /**
+     * 🔹 STEP 2: Employee filter (STRING BASED)
+     */
+    if (employeeId) {
+      // 🔴 check employee belongs to client
+      if (!employeeIds.includes(employeeId)) {
+        return res.status(404).json({
+          message: "Employee not found for this client",
+        });
+      }
+
+      filter.employeeId = employeeId;
+    } else {
+      // 🔹 All client employees
+      filter.employeeId = { $in: employeeIds };
+    }
+
+    /**
+     * 🔹 STEP 3: Date filter
+     */
     if (fromDate && toDate) {
       filter.checkInTime = {
         $gte: new Date(fromDate),
@@ -1424,33 +1466,61 @@ exports.getAllAttendance = async (req, res) => {
       };
     }
 
-    // 🔹 Fetch with Filter
-    const records = await Attendance.find(filter).sort({ checkInTime: -1 });
+    /**
+     * 🔹 STEP 4: Fetch attendance
+     */
+    const records = await Attendance.find(filter)
+      .sort({ checkInTime: -1 });
 
-    res.status(200).json({
+    return res.status(200).json({
       message: "Attendance records fetched successfully",
+      totalRecords: records.length,
       records,
     });
+
   } catch (err) {
-    console.error("Get All Attendance Error:", err);
-    res.status(500).json({
+    console.error("❌ Get All Attendance Error:", err);
+    return res.status(500).json({
       message: "Failed to fetch attendance",
       error: err.message,
     });
   }
 };
-
 // ---------------- Today's Attendance ----------------
 // ✅ Get Today's Attendance
+// Today attendance with clientId
 exports.getTodayAttendance = async (req, res) => {
   try {
+    const { clientId } = req.params;
+    
+    // Validate clientId
+    if (!mongoose.Types.ObjectId.isValid(clientId)) {
+      return res.status(400).json({ message: "Invalid clientId" });
+    }
+
     const todayStart = new Date();
     todayStart.setHours(0, 0, 0, 0);
 
     const todayEnd = new Date();
     todayEnd.setHours(23, 59, 59, 999);
 
+    // First get all employees for this client
+    const clientEmployees = await Employee.find(
+      { clientId },
+      { employeeId: 1 }
+    );
+
+    if (!clientEmployees.length) {
+      return res.status(200).json({
+        message: "No employees found for this client",
+        records: [],
+      });
+    }
+
+    const employeeIds = clientEmployees.map(emp => emp.employeeId);
+
     const records = await Attendance.find({
+      employeeId: { $in: employeeIds },
       checkInTime: { $gte: todayStart, $lte: todayEnd },
     }).sort({ checkInTime: -1 });
 
@@ -1463,7 +1533,6 @@ exports.getTodayAttendance = async (req, res) => {
     res.status(500).json({ message: "Failed to fetch today's attendance", error: err.message });
   }
 };
-
 // ✅ Get Absent Today
 exports.getAbsentToday = async (req, res) => {
   try {
@@ -1563,30 +1632,53 @@ exports.getLateAttendance = async (req, res) => {
 // ---------------- Attendance Summary ----------------
 exports.getAttendanceSummary = async (req, res) => {
   try {
+    const { clientId } = req.params;
+
+    // 🔴 Validate clientId
+    if (!mongoose.Types.ObjectId.isValid(clientId)) {
+      return res.status(400).json({ message: "Invalid clientId" });
+    }
+
+    // 📅 Today range
     const today = new Date();
     today.setHours(0, 0, 0, 0);
+
     const endOfDay = new Date();
     endOfDay.setHours(23, 59, 59, 999);
 
-    const totalEmployees = await Employee.countDocuments();
+    // 🧑‍💼 Get client employees
+    const employees = await Employee.find(
+      { clientId },
+      { employeeId: 1 }
+    );
+
+    const employeeIds = employees.map(emp => emp.employeeId);
+
+    const totalEmployees = employeeIds.length;
+
+    // 📌 Attendance of client employees today
     const todayRecords = await Attendance.find({
+      employeeId: { $in: employeeIds }, // ✅ STRING MATCH
       checkInTime: { $gte: today, $lte: endOfDay },
     });
 
     const presentToday = todayRecords.length;
+
+    // ⏰ Late calculation (after 10 AM)
     const tenAM = new Date(today);
     tenAM.setHours(10, 0, 0, 0);
 
     const lateToday = todayRecords.filter(
-      (rec) => new Date(rec.checkInTime) >= tenAM
+      rec => new Date(rec.checkInTime) >= tenAM
     ).length;
 
     const absentToday = Math.max(totalEmployees - presentToday, 0);
+
     const attendanceRate = totalEmployees
       ? ((presentToday / totalEmployees) * 100).toFixed(1)
       : 0;
 
-    res.status(200).json({
+    return res.status(200).json({
       message: "Attendance summary fetched successfully",
       totals: {
         employees: totalEmployees,
@@ -1596,12 +1688,15 @@ exports.getAttendanceSummary = async (req, res) => {
         attendanceRate,
       },
     });
+
   } catch (err) {
     console.error("❌ Attendance Summary Error:", err);
-    res.status(500).json({ message: "Failed to fetch summary", error: err.message });
+    return res.status(500).json({
+      message: "Failed to fetch summary",
+      error: err.message,
+    });
   }
 };
-
 exports.updateAttendance = async (req, res) => {
   try {
     const { attendanceId, hours, reason } = req.body;

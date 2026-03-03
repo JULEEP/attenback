@@ -41,38 +41,57 @@
 // };
 
 
+const Client = require("../models/Client");
 const Location = require("../models/Location");
+const mongoose = require("mongoose");
+
 
 // ✅ Add New Location
 exports.addLocation = async (req, res) => {
   try {
+    const { clientId } = req.params;
     const { name, latitude, longitude, fullAddress } = req.body;
 
-    // ✅ Validation
-    if (!name || !latitude || !longitude || !fullAddress) {
-      return res.status(400).json({ message: "All fields are required (name, latitude, longitude, fullAddress)" });
+    // 🔴 Validate clientId
+    if (!mongoose.Types.ObjectId.isValid(clientId)) {
+      return res.status(400).json({ message: "Invalid clientId" });
     }
 
-    // ✅ Create new location entry
+    // 🔴 Check client exists
+    const client = await Client.findById(clientId);
+    if (!client) {
+      return res.status(404).json({ message: "Client not found" });
+    }
+
+    // 🔹 Validation
+    if (!name || !latitude || !longitude || !fullAddress) {
+      return res.status(400).json({
+        message: "All fields are required (name, latitude, longitude, fullAddress)"
+      });
+    }
+
+    // ✅ Create location with clientId
     const location = await Location.create({
       name,
       latitude,
       longitude,
       fullAddress,
-      isActive: true, // optional: you can use this later to deactivate a location
+      clientId,
+      isActive: true
     });
 
-    res.status(200).json({
+    return res.status(201).json({
       success: true,
       message: "Location added successfully",
-      location,
+      location
     });
+
   } catch (err) {
     console.error("Add Location Error:", err);
-    res.status(500).json({
+    return res.status(500).json({
       success: false,
       message: "Failed to add location",
-      error: err.message,
+      error: err.message
     });
   }
 };
@@ -81,15 +100,35 @@ exports.addLocation = async (req, res) => {
 // ✅ Get All Locations
 exports.getAllLocations = async (req, res) => {
   try {
-    const locations = await Location.find({});
-    if (!locations.length)
-      return res.status(404).json({ message: "No locations found" });
+    const { clientId } = req.params;
 
-    res.status(200).json({ message: "All locations fetched", locations });
+    // 🔴 Validate clientId
+    if (!mongoose.Types.ObjectId.isValid(clientId)) {
+      return res.status(400).json({ message: "Invalid clientId" });
+    }
+
+    // 🔹 Fetch locations only for this client
+    const locations = await Location.find({ clientId });
+
+    if (!locations.length) {
+      return res.status(404).json({ message: "No locations found for this client" });
+    }
+
+    return res.status(200).json({
+      message: "All locations fetched",
+      totalLocations: locations.length,
+      locations
+    });
+
   } catch (err) {
-    res.status(500).json({ message: "Failed to fetch locations", error: err.message });
+    console.error("Get Locations Error:", err);
+    return res.status(500).json({
+      message: "Failed to fetch locations",
+      error: err.message
+    });
   }
 };
+
 
 // ✅ Update Location (optional, for admin edits)
 exports.updateLocation = async (req, res) => {

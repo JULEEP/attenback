@@ -89,6 +89,14 @@ const employeeSchema = new mongoose.Schema({
     ref: "Location", 
     default: null 
   },
+  clientId: { type: mongoose.Schema.Types.ObjectId, ref: "Client" },
+
+    // Permissions
+  permissions: {
+    type: [String],
+    default: []
+  },
+
 
   // ✅ YAHAN PE YE LINE ADD KARDO (BAS ITNA KARDO)
   shiftType: { 

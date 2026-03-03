@@ -1,4 +1,7 @@
+const Employee = require("../models/Employee");
 const Leave = require("../models/Leave");
+const mongoose = require("mongoose");
+
 
 // ✅ Add new leave
 exports.addLeave = async (req, res) => {
@@ -37,31 +40,75 @@ exports.addLeave = async (req, res) => {
 // leave.controller.js mein getLeaves function update karo
 exports.getLeaves = async (req, res) => {
   try {
+    const { clientId } = req.params;
     const { status, employeeId } = req.query;
-    
+
+    // ✅ Validate clientId (ObjectId hai)
+    if (!mongoose.Types.ObjectId.isValid(clientId)) {
+      return res.status(400).json({
+        message: "Invalid clientId",
+      });
+    }
+
     let filter = {};
-    
-    // ✅ Status filter add karo
+
+    // ✅ Status filter
     if (status) {
       filter.status = status;
     }
-    
-    // ✅ Employee filter
+
+    // ===============================
+    // CASE 1️⃣ : employeeId QUERY AAYA
+    // ===============================
     if (employeeId) {
+      // 🔹 Check employee belongs to client (string employeeId)
+      const employee = await Employee.findOne({
+        employeeId: employeeId,
+        clientId: clientId,
+      });
+
+      if (!employee) {
+        return res.status(404).json({
+          message: "Employee not found for this client",
+        });
+      }
+
+      // 🔹 Leave me string employeeId match
       filter.employeeId = employeeId;
+    } 
+    
+    // ===============================
+    // CASE 2️⃣ : employeeId NAHI AAYA
+    // ===============================
+    else {
+      // 🔹 Client ke saare employees lao
+      const employees = await Employee.find(
+        { clientId },
+        { employeeId: 1 }
+      );
+
+      const employeeIds = employees.map(emp => emp.employeeId);
+
+      // 🔹 Leave filter
+      filter.employeeId = { $in: employeeIds };
     }
 
-    console.log("🔍 Leaves Filter:", filter);
-    
+    console.log("🔍 Final Leave Filter:", filter);
+
     const leaves = await Leave.find(filter).sort({ createdAt: -1 });
-    
-    res.json(leaves);
+
+    return res.status(200).json({
+      totalLeaves: leaves.length,
+      leaves,
+    });
+
   } catch (error) {
     console.error("❌ Error fetching leaves:", error);
-    res.status(500).json({ message: error.message });
+    return res.status(500).json({
+      message: "Server error",
+    });
   }
 };
-
 
 
 exports.getPendingLeaves = async (req, res) => {

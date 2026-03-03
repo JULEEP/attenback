@@ -43,10 +43,10 @@ const {
 const router = express.Router();
 
 // ➕ Add a new employee
-router.post("/add-employee", addEmployee);
+router.post("/add-employee/:clientId", addEmployee);
 
 // 📋 Get all employees
-router.get("/get-employees", getEmployees);
+router.get("/get-employees/:clientId", getEmployees);
 
 // 🔍 Get single employee by email (for dashboard)
 router.get("/get-employee", getEmployeeByEmail);

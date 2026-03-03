@@ -74,11 +74,11 @@ router.post("/checkout", attendanceController.checkOut);
 router.get("/myattendance/:employeeId", attendanceController.getEmployeeAttendance);
 
 // Admin routes
-router.get("/allattendance", attendanceController.getAllAttendance);
-router.get("/today", attendanceController.getTodayAttendance);
+router.get("/allattendance/:clientId", attendanceController.getAllAttendance);
+router.get("/today/:clientId", attendanceController.getTodayAttendance);
 router.get("/lateattendance", attendanceController.getLateAttendance);
 router.get("/absenttoday", attendanceController.getAbsentToday);
-router.get("/summary", attendanceController.getAttendanceSummary);
+router.get("/summary/:clientId", attendanceController.getAttendanceSummary);
 router.put("/update", attendanceController.updateAttendance);
 
 

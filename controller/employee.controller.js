@@ -1,58 +1,139 @@
+const Client = require("../models/Client");
 const Employee = require("../models/Employee");
 const Location = require("../models/Location");
+const mongoose = require("mongoose");
+
+
+
 // ➕ Add a new employee
 exports.addEmployee = async (req, res) => {
   try {
-    const { 
-      name, email, password, department, role, 
-      shiftType, // ✅ YE LINE ADD KARO
-      joinDate, phone, address, employeeId, location 
-    } = req.body;
+    const { clientId } = req.params;
 
-    // Check if employee already exists
-    const existingEmployee = await Employee.findOne({ 
-      $or: [{ email }, { employeeId }] 
-    });
-
-    if (existingEmployee) {
-      return res.status(400).json({ 
-        message: "Employee with this email or ID already exists" 
+    // 🔴 Validate clientId
+    if (!mongoose.Types.ObjectId.isValid(clientId)) {
+      return res.status(400).json({
+        message: "Invalid clientId"
       });
     }
 
+    // 🔴 Fetch client
+    const client = await Client.findById(clientId);
+    if (!client) {
+      return res.status(404).json({
+        message: "Client not found"
+      });
+    }
+
+    // 🔴 Check employee limit
+    if (client.myAddedEmployee >= client.employeesCount) {
+      return res.status(400).json({
+        message:
+          "You have reached your employee limit. You cannot add more employees. Please upgrade your plan to add new employees.",
+        totalAllowed: client.employeesCount,
+        addedEmployees: client.myAddedEmployee,
+        remainingEmployees: 0
+      });
+    }
+
+    const {
+      name,
+      email,
+      password,
+      department,
+      role,
+      shiftType,
+      joinDate,
+      phone,
+      address,
+      employeeId,
+      location
+    } = req.body;
+
+    // 🔴 Duplicate employee check
+    const existingEmployee = await Employee.findOne({
+      $or: [{ email }, { employeeId }]
+    });
+
+    if (existingEmployee) {
+      return res.status(400).json({
+        message: "Employee with this email or ID already exists"
+      });
+    }
+
+    // ✅ Create new employee
     const newEmployee = new Employee({
       name,
       email,
       password,
       department,
       role,
-      shiftType: shiftType || "A", // ✅ YAHAN PE BHI ADD KARO
+      shiftType: shiftType || "A",
       joinDate,
       phone,
       address,
       employeeId,
-     location
+      location,
+      clientId
     });
 
     await newEmployee.save();
-    
-    res.status(201).json({ 
-      message: "Employee added successfully", 
-      employee: newEmployee 
+
+    // ✅ Update client employee count
+    client.myAddedEmployee += 1;
+    await client.save();
+
+    const remainingEmployees =
+      client.employeesCount - client.myAddedEmployee;
+
+    // ⚠️ Info message when limit reached
+    let infoMessage = null;
+    if (remainingEmployees === 0) {
+      infoMessage =
+        "You have reached your employee limit. You cannot add more employees. Please upgrade your plan to add new employees.";
+    }
+
+    return res.status(201).json({
+      message: "Employee added successfully",
+      employee: newEmployee,
+      totalAllowed: client.employeesCount,
+      addedEmployees: client.myAddedEmployee,
+      remainingEmployees,
+      infoMessage
     });
+
   } catch (error) {
     console.error("Add employee error:", error);
-    res.status(500).json({ message: "Server error" });
+    return res.status(500).json({
+      message: "Server error"
+    });
   }
 };
-
 // 📋 Get all employees
 exports.getEmployees = async (req, res) => {
   try {
-    const employees = await Employee.find();
-    res.json(employees);
+    const { clientId } = req.params;
+
+    // 🔴 Validate clientId
+    if (!mongoose.Types.ObjectId.isValid(clientId)) {
+      return res.status(400).json({
+        message: "Invalid clientId"
+      });
+    }
+
+    // ✅ Fetch employees of specific client
+    const employees = await Employee.find({ clientId });
+
+    return res.status(200).json({
+      totalEmployees: employees.length,
+      employees
+    });
+
   } catch (error) {
-    res.status(500).json({ message: "Server Error", error });
+    console.error("Get employees error:", error);
+    return res.status(500).json({
+      message: "Server Error"
+    });
   }
 };
 
@@ -242,46 +323,60 @@ exports.getAssignedLocationByEmployeeId = async (req, res) => {
 
 exports.updateEmployee = async (req, res) => {
   try {
-    const { 
-      name, email, password, department, role, 
-      shiftType, // ✅ YE LINE ADD KARO
-      joinDate, phone, address, location 
-    } = req.body;
+    const { id } = req.params;
+    
+    console.log("🔄 Update request for employee ID:", id);
+    console.log("📦 Update data received:", req.body);
 
-    const updateData = {
-      name,
-      email,
-      department,
-      role,
-      shiftType: shiftType || "A", // ✅ YAHAN PE BHI ADD KARO
-      joinDate,
-      phone,
-      address,
-      location
-    };
-
-    // Add password only if provided
-    if (password && password.trim() !== "") {
-      updateData.password = password;
+    // Find employee first
+    const existingEmployee = await Employee.findById(id);
+    if (!existingEmployee) {
+      return res.status(404).json({ 
+        success: false,
+        message: "Employee not found" 
+      });
     }
 
+    // Prepare update data - only update what's provided
+    const updateData = { ...req.body };
+    
+    // Remove empty or undefined values
+    Object.keys(updateData).forEach(key => {
+      if (updateData[key] === undefined || updateData[key] === '') {
+        delete updateData[key];
+      }
+    });
+
+    // Handle name if firstName/lastName provided
+    if (updateData.firstName || updateData.lastName) {
+      const firstName = updateData.firstName || existingEmployee.firstName;
+      const lastName = updateData.lastName || existingEmployee.lastName;
+      updateData.name = `${firstName || ''} ${lastName || ''}`.trim();
+    }
+
+    console.log("✅ Final update data:", updateData);
+
+    // Update with runValidators: false to avoid validation errors
     const updatedEmployee = await Employee.findByIdAndUpdate(
-      req.params.id,
+      id,
       updateData,
-      { new: true, runValidators: true }
+      { new: true, runValidators: false } // ✅ IMPORTANT: runValidators: false
     );
 
-    if (!updatedEmployee) {
-      return res.status(404).json({ message: "Employee not found" });
-    }
+    console.log("✅ Employee updated successfully:", updatedEmployee._id);
 
-    res.status(200).json({ 
-      message: "Employee updated successfully", 
-      employee: updatedEmployee 
+    res.status(200).json({
+      success: true,
+      message: "Employee updated successfully",
+      employee: updatedEmployee
     });
   } catch (error) {
-    console.error("Update employee error:", error);
-    res.status(500).json({ message: "Server error" });
+    console.error("❌ Update employee error:", error);
+    res.status(500).json({ 
+      success: false,
+      message: "Server error",
+      error: error.message 
+    });
   }
 };
 

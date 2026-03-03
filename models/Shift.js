@@ -39,27 +39,30 @@ const shiftSchema = new mongoose.Schema(
   {
     employeeId: {
       type: String,
-      required: true,
       trim: true,
+    },
+     clientId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Client", // 👈 ya "User" jo bhi tumhara client model ho
     },
     employeeName: {
       type: String,
-      required: true,
       trim: true,
     },
     shiftType: {
       type: String,
-      required: true,
       // ❌ YE LINE COMMENT KAR DO YA HATA DO
       // enum: ["A", "B", "C", "D", "E", "F", "G", "H", "I"],
     },
     startTime: {
       type: String,
-      required: true,
+    },
+      isActive: {
+      type: Boolean,
+      default: true,
     },
     endTime: {
       type: String,
-      required: true,
     },
   },
   { timestamps: true }

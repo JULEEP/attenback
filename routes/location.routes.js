@@ -20,8 +20,8 @@ const {
   deleteLocation,
 } = require("../controller/location.controller");
 
-router.post("/add-location", addLocation);             // Add new location
-router.get("/alllocation", getAllLocations);          // Get all locations
+router.post("/add-location/:clientId", addLocation);             // Add new location
+router.get("/alllocation/:clientId", getAllLocations);          // Get all locations
 router.put("/updatelocation/:id", updateLocation);        // Update existing location
 router.delete("/deletelocation/:id", deleteLocation);     // Delete location
 

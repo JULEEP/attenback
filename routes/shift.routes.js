@@ -56,7 +56,7 @@ const {
 router.post("/assign", assignShift);
 
 // GET -> Get all shifts (admin)
-router.get("/all", getAllShifts);
+router.get("/all/:clientId", getAllShifts);
 
 // ✅ NEW: GET -> Get all unique shift types for dropdown
 router.get("/types", getAllShiftTypes);

@@ -81,48 +81,79 @@ const Shift = require("../models/Shift");
 // ✅ Assign new shift (YEH PEHLE SE HAI)
 exports.assignShift = async (req, res) => {
   try {
-    const { employeeId, employeeName, shiftType, startTime, endTime } = req.body;
+    const {
+      clientId,        // ✅ NEW
+      employeeId,
+      employeeName,
+      shiftType,
+      startTime,
+      endTime
+    } = req.body;
 
-    if (!employeeId || !employeeName || !shiftType || !startTime || !endTime) {
-      return res.status(400).json({ message: "All fields are required" });
+    // ✅ Validation
+    if (!clientId || !employeeId || !employeeName || !shiftType || !startTime || !endTime) {
+      return res.status(400).json({
+        message: "All fields including clientId are required"
+      });
     }
 
-    // ✅ NEW: Shift type validation (frontend se aayega)
+    // ✅ Shift type validation
     if (!/^[A-Z]$/.test(shiftType)) {
-      return res.status(400).json({ 
-        message: "Shift type should be a single letter from A to Z" 
+      return res.status(400).json({
+        message: "Shift type should be a single letter from A to Z"
       });
     }
 
     const newShift = new Shift({
+      clientId,                         // ✅ SAVE clientId
       employeeId,
       employeeName,
-      shiftType: shiftType.toUpperCase(), // ✅ Uppercase kardo
+      shiftType: shiftType.toUpperCase(),
       startTime,
       endTime,
+      isActive: true                    // ✅ default true (safe)
     });
 
     await newShift.save();
-    res.status(201).json({ 
-      message: "Shift assigned successfully", 
-      shift: newShift 
+
+    return res.status(201).json({
+      success: true,
+      message: "Shift assigned successfully",
+      shift: newShift
     });
+
   } catch (error) {
     console.error("Error assigning shift:", error);
-    res.status(500).json({ message: "Server error" });
+    return res.status(500).json({ message: "Server error" });
   }
 };
 
 // ✅ Get all shifts (YEH PEHLE SE HAI)
 exports.getAllShifts = async (req, res) => {
   try {
-    const shifts = await Shift.find().sort({ createdAt: -1 });
-    res.status(200).json(shifts);
+    const { clientId } = req.params;
+
+    if (!clientId) {
+      return res.status(400).json({
+        message: "clientId is required",
+      });
+    }
+
+    const shifts = await Shift.find({ clientId })
+      .sort({ createdAt: -1 });
+
+    return res.status(200).json({
+      success: true,
+      count: shifts.length,
+      shifts, // 👈 agar data hoga to yahin show hoga
+    });
+
   } catch (error) {
     console.error("Error fetching shifts:", error);
     res.status(500).json({ message: "Server error" });
   }
 };
+
 
 // ✅ Get shift by ID (YEH PEHLE SE HAI)
 exports.getShiftById = async (req, res) => {
