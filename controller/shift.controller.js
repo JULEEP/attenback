@@ -75,6 +75,9 @@
 //   }
 // };
 
+const mongoose = require("mongoose");
+const Client = require("../models/Client");
+const Employee = require("../models/Employee");
 
 const Shift = require("../models/Shift");
 
@@ -210,5 +213,120 @@ exports.getAllShiftTypes = async (req, res) => {
   } catch (error) {
     console.error("Error fetching shift types:", error);
     res.status(500).json({ message: "Server error" });
+  }
+};
+
+
+
+// ✅ GET MASTER SHIFTS WITH CLIENT ID VALIDATION
+exports.getMasterShifts = async (req, res) => {
+  try {
+    const { clientId } = req.params;
+    
+    console.log("📝 GET MASTER SHIFTS REQUEST FOR CLIENT:", clientId);
+    
+    // Validate clientId
+    if (!mongoose.Types.ObjectId.isValid(clientId)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid clientId"
+      });
+    }
+    
+    // Check if client exists
+    const client = await Client.findById(clientId);
+    if (!client) {
+      return res.status(404).json({
+        success: false,
+        message: "Client not found"
+      });
+    }
+    
+    const masterShifts = await Shift.find({ 
+      isMasterShift: true,
+      isActive: true
+    }).sort({ shiftType: 1 });
+
+    console.log("✅ FOUND MASTER SHIFTS FOR CLIENT:", masterShifts.length);
+    
+    res.status(200).json({ 
+      success: true,
+      data: masterShifts,
+      clientId: clientId,
+      clientName: client.name
+    });
+    
+  } catch (error) {
+    console.error("❌ GET MASTER SHIFTS ERROR:", error);
+    res.status(500).json({ 
+      success: false,
+      message: "Server error",
+      error: error.message
+    });
+  }
+};
+
+
+
+
+// ✅ 3. GET ALL EMPLOYEE ASSIGNMENTS (Legacy + New data)
+exports.getEmployeeAssignments = async (req, res) => {
+  try {
+    console.log("📝 GET EMPLOYEE ASSIGNMENTS REQUEST");
+    
+    // New assignments (with employeeAssignment field)
+    const newAssignments = await Shift.find({ 
+      isMasterShift: false,
+      isActive: true,
+      "employeeAssignment.employeeId": { $exists: true }
+    });
+    
+    // Legacy assignments (old format)
+    const legacyAssignments = await Shift.find({ 
+      employeeId: { $exists: true, $ne: null },
+      isMasterShift: { $exists: false }
+    });
+    
+    // Convert legacy to new format
+    const convertedLegacy = legacyAssignments.map(legacy => {
+      return {
+        ...legacy.toObject(),
+        isMasterShift: false,
+        employeeAssignment: {
+          employeeId: legacy.employeeId,
+          employeeName: legacy.employeeName,
+          selectedTimeRange: legacy.startTime && legacy.endTime ? `${legacy.startTime} - ${legacy.endTime}` : "Not specified",
+          selectedDescription: `Legacy shift ${legacy.shiftType}`,
+          startTime: legacy.startTime,
+          endTime: legacy.endTime,
+          assignedDate: legacy.createdAt
+        }
+      };
+    });
+    
+    const allAssignments = [...newAssignments, ...convertedLegacy];
+
+    // ✅ Filter out inactive employees
+    const activeAssignments = await Promise.all(allAssignments.map(async (assignment) => {
+        const empId = assignment.employeeAssignment?.employeeId || assignment.employeeId;
+        if (!empId) return null;
+        const emp = await Employee.findOne({ employeeId: empId });
+        return emp && emp.status !== 'inactive' ? assignment : null;
+    }));
+    
+    const validAssignments = activeAssignments.filter(a => a !== null);
+    
+    console.log("✅ FOUND ASSIGNMENTS:", validAssignments.length);
+    
+    res.status(200).json({ 
+      success: true,
+      data: validAssignments
+    });
+  } catch (error) {
+    console.error("❌ GET ASSIGNMENTS ERROR:", error);
+    res.status(500).json({ 
+      success: false,
+      message: "Server error"
+    });
   }
 };

@@ -5,7 +5,7 @@ const mongoose = require("mongoose");
 
 
 
-// ➕ Add a new employee
+// ➕ Add a new employee (Updated with new fields and clientId in URL)
 exports.addEmployee = async (req, res) => {
   try {
     const { clientId } = req.params;
@@ -13,6 +13,7 @@ exports.addEmployee = async (req, res) => {
     // 🔴 Validate clientId
     if (!mongoose.Types.ObjectId.isValid(clientId)) {
       return res.status(400).json({
+        success: false,
         message: "Invalid clientId"
       });
     }
@@ -21,6 +22,7 @@ exports.addEmployee = async (req, res) => {
     const client = await Client.findById(clientId);
     if (!client) {
       return res.status(404).json({
+        success: false,
         message: "Client not found"
       });
     }
@@ -28,8 +30,8 @@ exports.addEmployee = async (req, res) => {
     // 🔴 Check employee limit
     if (client.myAddedEmployee >= client.employeesCount) {
       return res.status(400).json({
-        message:
-          "You have reached your employee limit. You cannot add more employees. Please upgrade your plan to add new employees.",
+        success: false,
+        message: "You have reached your employee limit. You cannot add more employees. Please upgrade your plan to add new employees.",
         totalAllowed: client.employeesCount,
         addedEmployees: client.myAddedEmployee,
         remainingEmployees: 0
@@ -37,44 +39,60 @@ exports.addEmployee = async (req, res) => {
     }
 
     const {
-      name,
-      email,
-      password,
-      department,
-      role,
-      shiftType,
-      joinDate,
-      phone,
-      address,
-      employeeId,
-      location
+      firstName, lastName, email, password, department, role,
+      dob, addressLine1, addressLine2, city, state, pinCode, country,
+      weekOffType, weekOffCount,
+      shiftType, shiftHours,
+      joinDate, phone, employeeId, locationId,
+      parentsName, alternateNumber, salaryPerMonth, weekOffPerMonth,
+      permissions // ✅ Added permissions
     } = req.body;
+
+    // Combine first name and last name
+    const name = `${firstName || ''} ${lastName || ''}`.trim();
 
     // 🔴 Duplicate employee check
     const existingEmployee = await Employee.findOne({
-      $or: [{ email }, { employeeId }]
+      $or: [{ email }, { employeeId }, { phone }]
     });
 
     if (existingEmployee) {
       return res.status(400).json({
-        message: "Employee with this email or ID already exists"
+        success: false,
+        message: "Employee with this email, ID or phone already exists"
       });
     }
 
-    // ✅ Create new employee
+    // ✅ Create new employee with clientId
     const newEmployee = new Employee({
       name,
+      firstName,
+      lastName,
       email,
       password,
       department,
       role,
+      dob: dob ? new Date(dob) : null,
+      addressLine1,
+      addressLine2,
+      city,
+      state,
+      pinCode,
+      country: country || "India",
+      weekOffType,
+      weekOffCount: weekOffCount || 0,
       shiftType: shiftType || "A",
-      joinDate,
+      shiftHours: shiftHours || 8,
+      joinDate: joinDate ? new Date(joinDate) : null,
       phone,
-      address,
       employeeId,
-      location,
-      clientId
+      location: locationId,
+      parentsName,
+      alternateNumber,
+      salaryPerMonth: Number(salaryPerMonth) || 0,
+      weekOffPerMonth: Number(weekOffPerMonth) || 0,
+      permissions: permissions || [], // ✅ Added permissions
+      clientId // ✅ Added clientId
     });
 
     await newEmployee.save();
@@ -83,17 +101,16 @@ exports.addEmployee = async (req, res) => {
     client.myAddedEmployee += 1;
     await client.save();
 
-    const remainingEmployees =
-      client.employeesCount - client.myAddedEmployee;
+    const remainingEmployees = client.employeesCount - client.myAddedEmployee;
 
     // ⚠️ Info message when limit reached
     let infoMessage = null;
     if (remainingEmployees === 0) {
-      infoMessage =
-        "You have reached your employee limit. You cannot add more employees. Please upgrade your plan to add new employees.";
+      infoMessage = "You have reached your employee limit. You cannot add more employees. Please upgrade your plan to add new employees.";
     }
 
     return res.status(201).json({
+      success: true,
       message: "Employee added successfully",
       employee: newEmployee,
       totalAllowed: client.employeesCount,
@@ -105,7 +122,9 @@ exports.addEmployee = async (req, res) => {
   } catch (error) {
     console.error("Add employee error:", error);
     return res.status(500).json({
-      message: "Server error"
+      success: false,
+      message: "Server error",
+      error: error.message
     });
   }
 };

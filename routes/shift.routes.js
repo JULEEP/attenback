@@ -49,7 +49,9 @@ const {
   getShiftById,
   updateShift,
   deleteShift,
-  getAllShiftTypes, // ✅ NEW: Import karo
+  getAllShiftTypes,
+  getMasterShifts,
+  getEmployeeAssignments, // ✅ NEW: Import karo
 } = require("../controller/shift.controller");
 
 // POST -> Assign new shift
@@ -84,5 +86,10 @@ router.put("/:id", updateShift);
 
 // DELETE -> Delete shift
 router.delete("/:id", deleteShift);
+
+router.get('/master/:clientId', getMasterShifts);
+router.get('/assignments/:clientId', getEmployeeAssignments);
+
+
 
 module.exports = router;

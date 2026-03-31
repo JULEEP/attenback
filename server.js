@@ -148,6 +148,8 @@ app.use("/api/candidate", require("./routes/candidate.routes")); // Candidate Ro
 
 app.use("/api/roles", require("./routes/role.routes"));
 app.use("/api/expense", require("./routes/expense.routes"));
+app.use("/api/permissions", require("./routes/permission.routes"));
+
 
 
 
